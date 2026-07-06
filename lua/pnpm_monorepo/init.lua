@@ -4,13 +4,19 @@ local utils = require("pnpm_monorepo.utils")
 ---@field silent? boolean Suppress notification messages
 ---@field autoload_telescope? boolean Automatically load Telescope extension
 ---@field telescope_opts? table Telescope picker options (see :h telescope.defaults)
+---@field module_dir? string Subpath that marks a module-bearing package (e.g. "src/modules")
 
 ---@class pnpm_monorepo.InternalConfig
 ---@field silent boolean
 ---@field autoload_telescope boolean
 ---@field telescope_opts table Telescope picker options
+---@field module_dir string Subpath that marks a module-bearing package
 
 local M = {}
+
+---Sentinel value for the "back to packages" entry shown in module mode.
+---@type string
+M.PACKAGES_SENTINEL = "\0pnpm_monorepo:packages"
 
 ---@type table<string, string[]>
 M.monorepoVars = {}
@@ -32,6 +38,7 @@ local default_config = {
 			prompt_position = "top",
 		},
 	},
+	module_dir = "src/modules",
 }
 
 ---@type pnpm_monorepo.InternalConfig
@@ -81,6 +88,7 @@ local function validate_config(cfg)
 		silent = { cfg.silent, "boolean" },
 		autoload_telescope = { cfg.autoload_telescope, "boolean" },
 		telescope_opts = { cfg.telescope_opts, "table" },
+		module_dir = { cfg.module_dir, "string" },
 	})
 	return ok, err
 end
@@ -166,6 +174,44 @@ function M.load_pnpm_projects()
 
 	M.monorepoVars[M.currentMonorepo] = projects
 	M.currentProjects = M.monorepoVars[M.currentMonorepo] or projects
+end
+
+---@class pnpm_monorepo.PickerEntry
+---@field value string Path relative to the monorepo root, or PACKAGES_SENTINEL
+---@field display string Text shown in the picker
+
+---@class pnpm_monorepo.PickerContext
+---@field mode "package"|"module"
+---@field entries string[]|pnpm_monorepo.PickerEntry[]
+
+---Decide what the picker should show based on the current directory.
+---In a package that contains `module_dir` (e.g. apps/weaver/src/modules), lists
+---that package's modules; otherwise falls back to the pnpm package list.
+---@return pnpm_monorepo.PickerContext
+function M.resolve_picker_context()
+	-- Resolve both to realpaths so a symlinked repo root (e.g. /var -> /private/var)
+	-- doesn't break the boundary check or the relative-path math below.
+	local uv = vim.uv or vim.loop
+	local cwd = uv.fs_realpath(vim.fn.getcwd()) or vim.fn.getcwd()
+	local monorepo_root = uv.fs_realpath(M.currentMonorepo) or M.currentMonorepo
+
+	local package_root = utils.find_enclosing_package(cwd, monorepo_root)
+
+	if package_root then
+		local modules = utils.list_modules(package_root, M.config.module_dir)
+		if #modules > 0 then
+			local Path = require("plenary.path")
+			local modules_root = Path:new(package_root):joinpath(M.config.module_dir)
+			local entries = { { value = M.PACKAGES_SENTINEL, display = "⬆ packages" } }
+			for _, name in ipairs(modules) do
+				local rel = modules_root:joinpath(name):make_relative(monorepo_root)
+				table.insert(entries, { value = utils.format_path(rel), display = name })
+			end
+			return { mode = "module", entries = entries }
+		end
+	end
+
+	return { mode = "package", entries = M.currentProjects }
 end
 
 ---Change to a different monorepo

@@ -122,6 +122,8 @@ local excluded_dirs = {
 	".cache",
 	"coverage",
 	".nyc_output",
+	"__tests__",
+	"__mocks__",
 }
 
 ---Check if directory name should be excluded
@@ -227,6 +229,65 @@ function M.resolve_workspace_patterns(monorepo_root, patterns)
 
 	table.sort(resolved_paths)
 	return resolved_paths
+end
+
+---Find the nearest enclosing package (dir containing package.json) by walking
+---up from start_path, bounded at monorepo_root (never ascends above it).
+---@param start_path string Starting path for the search
+---@param monorepo_root string Root path the search is bounded to
+---@return string|nil Absolute path of the enclosing package, or nil if none
+function M.find_enclosing_package(start_path, monorepo_root)
+	local ok, current = pcall(Path.new, Path, start_path)
+	if not ok or not current then
+		return nil
+	end
+
+	local root = Path:new(monorepo_root)
+	while true do
+		if current:joinpath("package.json"):exists() then
+			return current.filename
+		end
+		if current.filename == root.filename then
+			break
+		end
+		local parent = current:parent()
+		if not parent or parent.filename == current.filename then
+			break
+		end
+		current = parent
+	end
+
+	return nil
+end
+
+---List the immediate module subdirectories of package_root/module_dir.
+---Excluded directories (e.g. __tests__) are filtered out.
+---@param package_root string Root path of the package
+---@param module_dir string Subpath holding modules (e.g. "src/modules")
+---@return string[] Sorted module directory names (empty if module_dir is missing)
+function M.list_modules(package_root, module_dir)
+	local modules_path = Path:new(package_root):joinpath(module_dir)
+	if not (modules_path:exists() and modules_path:is_dir()) then
+		return {}
+	end
+
+	local ok, entries = pcall(function()
+		return scan_dir.scan_dir(modules_path.filename, { only_dirs = true, depth = 1 })
+	end)
+	if not ok or not entries then
+		return {}
+	end
+
+	local names = {}
+	for _, entry in ipairs(entries) do
+		local name = entry:match("([^/\\]+)$")
+		if name and not is_excluded_dir(name) then
+			table.insert(names, name)
+		end
+	end
+
+	table.sort(names)
+	return names
 end
 
 ---Auto-detect projects from pnpm-workspace.yaml

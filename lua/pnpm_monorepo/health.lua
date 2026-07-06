@@ -64,6 +64,15 @@ local function check_config()
 			health.ok("config.telescope_opts: configured")
 		end
 	end
+
+	local ok_module_dir, err_module_dir = pcall(vim.validate, {
+		module_dir = { config.module_dir, "string" },
+	})
+	if not ok_module_dir then
+		health.error("Invalid config.module_dir: " .. (err_module_dir or "unknown error"))
+	else
+		health.ok("config.module_dir: " .. tostring(config.module_dir))
+	end
 end
 
 ---Check required dependencies

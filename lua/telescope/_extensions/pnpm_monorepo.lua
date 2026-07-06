@@ -13,10 +13,21 @@ local action_state = require("telescope.actions.state")
 
 local utils = require("pnpm_monorepo.utils")
 
----Create entry maker for projects list
----@return fun(entry: string): table
+-- Forward declaration so select_project can re-open the picker.
+local pnpm_monorepo
+
+---Create entry maker for projects list. Accepts plain path strings (package
+---mode) or { value, display } tables (module mode).
+---@return fun(entry: string|table): table
 local function create_entry_maker()
 	return function(entry)
+		if type(entry) == "table" then
+			return {
+				value = entry.value,
+				display = entry.display,
+				ordinal = entry.display,
+			}
+		end
 		return {
 			value = entry,
 			display = entry,
@@ -35,6 +46,12 @@ local function select_project(prompt_bufnr)
 	end
 
 	local monorepo_module = require("pnpm_monorepo")
+
+	-- "⬆ packages" entry: re-open the picker forced into package mode.
+	if selection.value == monorepo_module.PACKAGES_SENTINEL then
+		pnpm_monorepo({}, true)
+		return
+	end
 
 	-- Handle root directory selection
 	local target_dir
@@ -57,7 +74,8 @@ end
 
 ---Open pnpm monorepo projects picker
 ---@param opts? table Telescope options (merged with config.telescope_opts)
-local function pnpm_monorepo(opts)
+---@param force_package_mode? boolean Skip module detection and show packages
+pnpm_monorepo = function(opts, force_package_mode)
 	local monorepo_module = require("pnpm_monorepo")
 	
 	-- Get telescope_opts from plugin config
@@ -108,11 +126,24 @@ local function pnpm_monorepo(opts)
 		return
 	end
 
+	-- Package mode shows pnpm packages; module mode shows the current package's
+	-- modules (e.g. apps/weaver/src/modules/*) with a "⬆ packages" escape entry.
+	local ctx
+	if force_package_mode then
+		ctx = { mode = "package", entries = monorepo_module.currentProjects }
+	else
+		ctx = monorepo_module.resolve_picker_context()
+	end
+
+	local prompt_title = ctx.mode == "module"
+		and ("Modules - " .. vim.fn.fnamemodify(vim.fn.getcwd(), ":t"))
+		or ("Projects - " .. monorepo_module.currentMonorepo)
+
 	pickers
 		.new(opts, {
-			prompt_title = "Projects - " .. monorepo_module.currentMonorepo,
+			prompt_title = prompt_title,
 			finder = finders.new_table({
-				results = monorepo_module.currentProjects,
+				results = ctx.entries,
 				entry_maker = create_entry_maker(),
 			}),
 			sorter = conf.file_sorter(opts),

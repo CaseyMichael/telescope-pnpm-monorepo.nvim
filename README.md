@@ -73,6 +73,12 @@ require('pnpm_monorepo').setup({
   -- @type boolean
   autoload_telescope = true,
 
+  -- Subpath that marks a "module-bearing" package. When your cwd is inside a
+  -- package containing this directory (e.g. apps/weaver/src/modules), the picker
+  -- lists that package's modules instead of the top-level workspace packages.
+  -- @type string
+  module_dir = "src/modules",
+
   -- Telescope picker options (see :h telescope.defaults)
   -- @type table
   telescope_opts = {
@@ -94,6 +100,7 @@ require('pnpm_monorepo').setup({
 
 - **`silent`** (`boolean`, default: `false`): When `true`, suppresses notification messages from the plugin.
 - **`autoload_telescope`** (`boolean`, default: `true`): When `true`, automatically loads the Telescope extension when `setup()` is called. Set to `false` if you want to manually load the extension later.
+- **`module_dir`** (`string`, default: `"src/modules"`): Subpath that marks a package as "module-bearing". When your current directory is inside a package containing this directory (e.g. `apps/weaver/src/modules`), the picker switches to listing that package's modules. See [Switching Between Modules](#switching-between-modules).
 - **`telescope_opts`** (`table`, default: see above): Telescope picker options that will be applied to the projects picker. These options are merged with defaults, so you can override specific settings. See `:h telescope.defaults` for all available options.
 
 ### Telescope Options Examples
@@ -175,6 +182,14 @@ require('pnpm_monorepo').change_monorepo('/path/to/monorepo')
 ```
 
 The plugin will automatically detect the new monorepo root from `pnpm-workspace.yaml` and reload all projects.
+
+### Switching Between Modules
+
+Some packages hold many sub-modules in a conventional directory (for example `apps/weaver/src/modules/*`) rather than as separate workspace packages. The picker is context-aware: when your current directory is inside a package that contains the configured `module_dir` (default `src/modules`), it lists that package's modules instead of the top-level workspace packages. Selecting a module changes the working directory into it.
+
+Module mode adds a `⬆ packages` entry at the top of the list. Selecting it switches the picker back to the top-level workspace packages so you can jump to a different app without leaving Neovim.
+
+The behavior is driven purely by the presence of `module_dir` in the enclosing package, so it applies to any package laid out this way, not just `weaver`.
 
 ## Health Checks
 
